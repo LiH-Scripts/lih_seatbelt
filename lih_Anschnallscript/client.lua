@@ -1,0 +1,210 @@
+
+local isUiOpen = false 
+local speedBuffer = {}
+local velBuffer = {}
+local SeatbeltON = false
+local InVehicle = false
+
+function Notify(string)
+	SetNotificationTextEntry("STRING")
+	AddTextComponentString(string)
+	DrawNotification(false, true)
+end
+
+AddEventHandler('seatbelt:sounds', function(soundFile, soundVolume)
+  SendNUIMessage({
+    transactionType = 'playSound',
+    transactionFile = soundFile,
+    transactionVolume = soundVolume
+  })
+end)
+
+function IsCar(veh)
+  local vc = GetVehicleClass(veh)
+  return (vc >= 0 and vc <= 7) or (vc >= 9 and vc <= 12) or (vc >= 17 and vc <= 20) or (vc == 15)
+end	
+
+function Fwv(entity)
+	local hr = GetEntityHeading(entity) + 90.0
+	if hr < 0.0 then
+		hr = 360.0 + hr
+	end
+	hr = hr * 0.0174533
+	return { x = math.cos(hr) * 2.0, y = math.sin(hr) * 2.0 }
+end
+
+RegisterCommand('anschnallen', function()
+	local PlayerPed = PlayerPedId()
+	local car = GetVehiclePedIsIn(PlayerPed)
+
+	if car ~= 0 and (InVehicle or IsCar(car)) then
+		SeatbeltON = not SeatbeltON 
+		if SeatbeltON then
+			Wait(50)
+
+			if Config.Sounds then  
+				TriggerEvent("seatbelt:sounds", "buckle", Config.Volume)
+			end
+			if Config.Notification then
+				Notify(Config.Strings.seatbelt_on)
+			end
+
+			if Config.Blinker then
+				SendNUIMessage({displayWindow = 'false'})
+			end
+			isUiOpen = true 
+		else 
+			if Config.Notification then
+				Notify(Config.Strings.seatbelt_off)
+			end
+
+			if Config.Sounds then
+				TriggerEvent("seatbelt:sounds", "unbuckle", Config.Volume)
+			end
+
+			if Config.Blinker then
+				SendNUIMessage({displayWindow = 'true'})
+			end
+			isUiOpen = true  
+		end
+	end
+end, false)
+
+-- sorgt dafür, dass du die Taste in den FiveM-Einstellungen ändern kannst
+RegisterKeyMapping('anschnallen', 'Anschnallen / Seatbelt', 'keyboard', 'B')
+RegisterCommand('anschnallen', function()
+	local PlayerPed = PlayerPedId()
+	local car = GetVehiclePedIsIn(PlayerPed)
+
+	if car ~= 0 and (InVehicle or IsCar(car)) then
+		SeatbeltON = not SeatbeltON 
+		if SeatbeltON then
+			Wait(50)
+
+			if Config.Sounds then  
+				TriggerEvent("seatbelt:sounds", "buckle", Config.Volume)
+			end
+			if Config.Notification then
+				Notify(Config.Strings.seatbelt_on)
+			end
+
+			if Config.Blinker then
+				SendNUIMessage({displayWindow = 'false'})
+			end
+			isUiOpen = true 
+		else 
+			if Config.Notification then
+				Notify(Config.Strings.seatbelt_off)
+			end
+
+			if Config.Sounds then
+				TriggerEvent("seatbelt:sounds", "unbuckle", Config.Volume)
+			end
+
+			if Config.Blinker then
+				SendNUIMessage({displayWindow = 'true'})
+			end
+			isUiOpen = true  
+		end
+	end
+end, false)
+ 
+CreateThread(function()
+    while true do
+        Wait(5)
+      
+        local PlayerPed = PlayerPedId()
+        local car = GetVehiclePedIsIn(PlayerPed)
+
+        if car ~= 0 and (InVehicle or IsCar(car)) then
+            InVehicle = true
+            if isUiOpen == false and not IsPlayerDead(PlayerId()) then
+                if Config.Blinker then
+                    SendNUIMessage({displayWindow = 'true'})
+                end
+                isUiOpen = true
+            end
+
+            if SeatbeltON then 
+                DisableControlAction(0, 75, true)  -- Disable exit vehicle when stop
+                DisableControlAction(27, 75, true) -- Disable exit vehicle when Driving
+            end
+
+            speedBuffer[2] = speedBuffer[1]
+            speedBuffer[1] = GetEntitySpeed(car)
+
+            if not SeatbeltON and speedBuffer[2] ~= nil and GetEntitySpeedVector(car, true).y > 1.0 and speedBuffer[1] > (Config.Speed / 3.6) and (speedBuffer[2] - speedBuffer[1]) > (speedBuffer[1] * 0.255) then
+                local co = GetEntityCoords(PlayerPed)
+                local fw = Fwv(PlayerPed)
+                SetEntityCoords(PlayerPed, co.x + fw.x, co.y + fw.y, co.z - 0.47, true, true, true)
+                SetEntityVelocity(PlayerPed, velBuffer[2].x, velBuffer[2].y, velBuffer[2].z)
+                Wait(50)
+                SetPedToRagdoll(PlayerPed, 1000, 1000, 0, 0, 0, 0)
+            end
+            
+            velBuffer[2] = velBuffer[1]
+            velBuffer[1] = GetEntityVelocity(car)
+            
+        elseif InVehicle then
+            InVehicle = false
+            SeatbeltON = false
+            speedBuffer[1], speedBuffer[2] = 0.0, 0.0
+            if isUiOpen == true and not IsPlayerDead(PlayerId()) then
+                if Config.Blinker then
+                    SendNUIMessage({displayWindow = 'false'})
+                end
+                isUiOpen = false 
+            end
+        else
+			Wait(500)
+			--Performance Fix Justin
+		end
+    end
+end)
+
+CreateThread(function()
+    while true do
+        Wait(500)
+        local Vehicle = GetVehiclePedIsIn(PlayerPedId(), false)
+        local VehSpeed = GetEntitySpeed(Vehicle) * 3.6
+
+        if Config.AlarmOnlySpeed and VehSpeed > Config.AlarmSpeed then
+            ShowWindow = true
+        else
+            ShowWindow = false
+            SendNUIMessage({displayWindow = 'false'})
+            Wait(500)
+        end
+
+        if IsPlayerDead(PlayerId()) or IsPauseMenuActive() then
+            if isUiOpen == true then
+                SendNUIMessage({displayWindow = 'false'})
+            end
+        elseif not SeatbeltON and InVehicle and not IsPauseMenuActive() and not IsPlayerDead(PlayerId()) and Config.Blinker then
+            if Config.AlarmOnlySpeed and ShowWindow and VehSpeed > Config.AlarmSpeed then
+                SendNUIMessage({displayWindow = 'true'})
+            end
+        end
+    end
+end)
+
+CreateThread(function()
+	while true do
+		Wait(2500)
+		if not SeatbeltON and InVehicle and not IsPauseMenuActive() and Config.LoopSound and ShowWindow then
+			TriggerEvent("seatbelt:sounds", "seatbelt", Config.VolumeLoop)
+		end    
+	end
+end)
+
+CreateThread(function()
+	while true do
+		Wait(5)
+		local PlayerPed = PlayerPedId()		
+		if IsPedInAnyVehicle(PlayerPed, true) then
+			DisableControlAction(0, 80, true) -- INPUT_VEH_CIN_CAM
+		else
+			Wait(500)
+		end
+	end
+end)
